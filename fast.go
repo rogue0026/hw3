@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
+	"strings"
 
 	easyjson "github.com/mailru/easyjson"
 	jlexer "github.com/mailru/easyjson/jlexer"
@@ -14,27 +14,27 @@ import (
 )
 
 var (
-	_        *json.RawMessage
-	_        *jlexer.Lexer
-	_        *jwriter.Writer
-	_        easyjson.Marshaler
-	r        = regexp.MustCompile("@")
-	rAndroid = regexp.MustCompile("Android")
-	rMSIE    = regexp.MustCompile("MSIE")
+	_ *json.RawMessage
+	_ *jlexer.Lexer
+	_ *jwriter.Writer
+	_ easyjson.Marshaler
+	// rAndroid = regexp.MustCompile("Android")
+	// rMSIE    = regexp.MustCompile("MSIE")
 )
 
 type User struct {
 	Browsers []string `json:"browsers"`
-	Company  string   `json:"company"`
-	Country  string   `json:"country"`
-	Email    string   `json:"email"`
-	Job      string   `json:"job"`
-	Name     string   `json:"name"`
-	Phone    string   `json:"phone"`
+	Company  string   `json:"company"` // --
+	Country  string   `json:"country"` // --
+	Email    string   `json:"email"`   //
+	Job      string   `json:"job"`     // --
+	Name     string   `json:"name"`    //
+	Phone    string   `json:"phone"`   // --
 }
 
 // вам надо написать более быструю оптимальную этой функции
 func FastSearch(out io.Writer) {
+
 	fmt.Fprintln(out, "found users:")
 
 	file, err := os.Open(filePath)
@@ -44,67 +44,55 @@ func FastSearch(out io.Writer) {
 
 	seenBrowsers := make([]string, 0)
 	uniqueBrowsers := 0
-
-	users := make([]map[string]interface{}, 0)
+	rowNum := 0
 
 	lineScanner := bufio.NewScanner(file)
 	for lineScanner.Scan() {
-		user := make(map[string]interface{})
-
 		// fmt.Printf("%v %v\n", err, line)
 
-		err := json.Unmarshal([]byte(lineScanner.Text()), &user)
+		user := User{}
+
+		err := user.UnmarshalJSON(lineScanner.Bytes())
 		if err != nil {
 			panic(err)
 		}
-		users = append(users, user)
-	}
-
-	for i, user := range users {
 
 		isAndroid := false
 		isMSIE := false
 
-		browsers, ok := user["browsers"].([]interface{})
-		if !ok {
-			// log.Println("cant cast browsers")
-			continue
-		}
+		for i := 0; i < len(user.Browsers); i++ {
+			notSeenBefore := false
 
-		for _, browseRaw := range browsers {
-			var notSeenBefore bool = false
-			browser, ok := browseRaw.(string)
-			if !ok {
-				continue
-			} else {
-				if rAndroid.MatchString(browser) {
-					isAndroid = true
-					notSeenBefore = true
-				} else if rMSIE.MatchString(browser) {
-					isMSIE = true
-					notSeenBefore = true
+			if strings.Contains(user.Browsers[i], "Android") {
+				isAndroid = true
+				notSeenBefore = true
+			} else if strings.Contains(user.Browsers[i], "MSIE") {
+				isMSIE = true
+				notSeenBefore = true
+			}
+			for j := 0; j < len(seenBrowsers); j++ {
+				if seenBrowsers[j] == user.Browsers[i] {
+					notSeenBefore = false
 				}
-				for _, item := range seenBrowsers {
-					if item == browser {
-						notSeenBefore = false
-					}
-				}
-				if notSeenBefore {
-					// log.Printf("SLOW New browser: %s, first seen: %s", browser, user["name"])
-					seenBrowsers = append(seenBrowsers, browser)
-					uniqueBrowsers++
-				}
+			}
+
+			if notSeenBefore {
+				// log.Printf("SLOW New browser: %s, first seen: %s", browser, user["name"])
+				seenBrowsers = append(seenBrowsers, user.Browsers[i])
+				uniqueBrowsers++
 			}
 		}
 
 		if !(isAndroid && isMSIE) {
+			rowNum++
 			continue
 		}
 
-		email := r.ReplaceAllString(user["email"].(string), " [at] ")
-		info := fmt.Sprintf("[%d] %s <%s>", i, user["name"], email)
+		info := fmt.Sprintf("[%d] %s <%s>", rowNum, user.Name, strings.Replace(user.Email, "@", " [at] ", -1))
 		fmt.Fprintln(out, info)
+		rowNum++
 	}
+
 	fmt.Fprintln(out, "\nTotal unique browsers", len(seenBrowsers))
 }
 
